@@ -12,6 +12,8 @@ export function usePedalActions(handlers: Partial<Record<PedalAction, () => void
       const el = e.target as HTMLElement | null;
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // A held pedal or key auto-repeats; only the first press counts
+      if (e.repeat) return;
       const action = getSettings().pedalMap[e.key];
       const fn = action && ref.current[action];
       if (fn) {

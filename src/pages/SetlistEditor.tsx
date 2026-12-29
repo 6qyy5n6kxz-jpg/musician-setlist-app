@@ -132,7 +132,7 @@ export function SetlistEditor() {
         </label>
       </div>
 
-      <div className="editor-grid" style={{ gridTemplateColumns: "3fr 2fr" }}>
+      <div className="editor-grid set-grid">
         <div>
           <div className="set-totals" style={{ marginBottom: 8 }}>
             <strong style={{ color: "var(--text)" }}>{totalCount} songs · {formatDuration(total)}{balanceText(allSetSongs)}</strong>
@@ -247,7 +247,7 @@ function SetRow({ item, song, number, switching, playedHere }: { item: SetlistIt
         <option value="">{song ? singerKey(song) ?? song.song_key ?? "Key" : "Key"}</option>
         {ALL_KEYS.map((k) => <option key={k} value={k}>{k}</option>)}
       </select>
-      <button className="btn small ghost" onClick={() => softDelete(db.setlist_items, item.id)} aria-label="Remove from set"><IconTrash size={18} /></button>
+      <button className="btn small ghost" onClick={() => { if (confirm("Remove this song from the set?")) void softDelete(db.setlist_items, item.id); }} aria-label="Remove from set"><IconTrash size={18} /></button>
     </li>
   );
 }

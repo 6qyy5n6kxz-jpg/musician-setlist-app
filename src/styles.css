@@ -133,7 +133,8 @@ h1, h2, h3 { line-height: 1.15; margin: 0; }
   position: sticky; top: 0; z-index: 10;
 }
 .topbar h1 { font-size: 1.25rem; }
-.main { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.main { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.main > * { flex-shrink: 0; width: 100%; }
 .page { max-width: 1100px; margin: 0 auto; padding: 16px 16px 32px; }
 .tabbar {
   display: flex; border-top: 1px solid var(--line); background: var(--bg-raised);
@@ -200,10 +201,14 @@ h1, h2, h3 { line-height: 1.15; margin: 0; }
 .u { display: inline-flex; flex-direction: column; }
 .ch { color: var(--chord); font-weight: 700; font-size: 0.92em; padding-right: 0.35em; line-height: 1.15; white-space: pre; }
 .ly { white-space: pre; }
+/* A chord wider than its syllable stretches the word: fill the gap with a dash so the word still reads as one */
+.u.gap .ly { display: flex; }
+.u.gap .ly::after { content: "-"; flex: 1; text-align: center; color: var(--text-dim); }
 .sp { white-space: pre; }
 
 /* ---------------------------------------------------------------- song view */
-.song-view { display: flex; flex-direction: column; height: 100%; }
+/* Fills what's left under the signed-out banner, so the control bar never hides under the tab bar */
+.main > .song-view { display: flex; flex-direction: column; flex: 1 1 auto; flex-shrink: 1; min-height: 0; }
 .swipe-area { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .swipe-in-left { animation: swipe-in-left 0.22s ease-out; }
 .swipe-in-right { animation: swipe-in-right 0.22s ease-out; }
@@ -267,7 +272,9 @@ h1, h2, h3 { line-height: 1.15; margin: 0; }
 
 /* ---------------------------------------------------------------- editor */
 .editor-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-@media (max-width: 900px) { .editor-grid { grid-template-columns: 1fr; } }
+.editor-grid > * { min-width: 0; }
+.editor-grid.set-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+@media (max-width: 900px) { .editor-grid, .editor-grid.set-grid { grid-template-columns: 1fr; } }
 .meta-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
 .code-area {
   width: 100%; min-height: 60vh; padding: 12px; border: 1px solid var(--line); border-radius: 10px;
@@ -290,7 +297,7 @@ h1, h2, h3 { line-height: 1.15; margin: 0; }
 .live-pill {
   position: fixed; right: max(10px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); z-index: 25;
   display: flex; align-items: center; gap: 2px; padding: 4px 6px 4px 10px; border-radius: 999px;
-  background: var(--bg-raised); border: 1px solid var(--line); opacity: 0.35; transition: opacity 0.2s;
+  background: var(--bg-raised); border: 1px solid var(--line); opacity: 0.55; transition: opacity 0.2s;
 }
 .live-pill:hover, .live-pill:focus-within, .live-pill:active { opacity: 1; }
 .perform.live .chart-scroll { padding-top: max(10px, env(safe-area-inset-top)); padding-bottom: 60px; }
@@ -444,3 +451,12 @@ h1, h2, h3 { line-height: 1.15; margin: 0; }
 .stage .controls .select { min-height: 44px !important; }
 .perform .btn.icon, .song-view .topbar .btn.icon { min-width: 44px; min-height: 44px; }
 .perform-top .nav-btn { min-height: 50px; min-width: 92px; font-size: 1.05rem; font-weight: 800; }
+
+/* ---------------------------------------------------------------- live safety */
+.live-pill .live-nav { min-width: 64px; min-height: 52px; font-size: 1.6rem; font-weight: 800; }
+.perform-top .back-btn.danger { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 18%, transparent); }
+.perform-notice {
+  position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 84px); transform: translateX(-50%); z-index: 60;
+  padding: 10px 16px; border-radius: 999px; background: var(--bg-raised); border: 1px solid var(--line);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); font-weight: 600; font-size: 0.95rem; white-space: nowrap;
+}

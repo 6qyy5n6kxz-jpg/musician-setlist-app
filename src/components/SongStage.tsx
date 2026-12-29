@@ -14,6 +14,9 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { IconMetronome, IconMusic, IconPause, IconPlay, IconScroll } from "./Icons";
 import { PdfView } from "./PdfView";
 
+/** How long a newly shown song ignores page-turn presses (ms). */
+const PAGE_SETTLE_MS = 700;
+
 export interface StageHandle {
   scrollToPos: (pos: number) => void;
   sections: Section[];
@@ -180,9 +183,15 @@ export function SongStage(props: Props) {
   }, [startScroll, songDuration, settings.scrollDelay, settings.countInBars, song.tempo, timings, recording]);
 
   // ---------------------------------------------------------- paging & sections
+  // A new song ignores page turns for a moment, so a double pedal press (or switch bounce)
+  // at the end of one song doesn't also scroll past the start of the next.
+  const shownAt = useRef(Date.now());
+  useEffect(() => { shownAt.current = Date.now(); }, [song.id]);
+  const settling = () => Date.now() - shownAt.current < PAGE_SETTLE_MS;
+
   const pageDown = useCallback(() => {
     const el = scrollRef.current;
-    if (!el) return;
+    if (!el || settling()) return;
     // The chart has bottom padding so the last lines can scroll up; "the end" is the last section's bottom.
     const secs = el.querySelectorAll<HTMLElement>("[data-pos]");
     const last = secs[secs.length - 1];
@@ -194,7 +203,7 @@ export function SongStage(props: Props) {
 
   const pageUp = useCallback(() => {
     const el = scrollRef.current;
-    if (!el) return;
+    if (!el || settling()) return;
     if (el.scrollTop <= 2 && onReachStart) onReachStart();
     else el.scrollBy({ top: -el.clientHeight * 0.8, behavior: "smooth" });
   }, [onReachStart]);

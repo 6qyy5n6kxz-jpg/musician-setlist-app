@@ -19,6 +19,9 @@ import { estimateDuration, formatDuration, useWakeLock } from "../lib/stage";
 import { neighbours, songOrder, useSwipe } from "../lib/swipe";
 import { formatClock, showClock, type ClockItem } from "../lib/showClock";
 
+/** A second song change within this window is ignored (ms). */
+const SONG_CHANGE_COOLDOWN_MS = 600;
+
 export function Perform() {
   const { setlistId, songId } = useParams();
   const [params, setParams] = useSearchParams();
@@ -95,17 +98,74 @@ export function Perform() {
     setSlidePos(0);
     setParams({ i: String(Math.max(0, Math.min(playable.length - 1, i))) }, { replace: true });
   }, [playable.length, setParams]);
-  const next = useCallback(() => { if (extra) setExtra(null); else if (index < playable.length - 1) go(index + 1); }, [extra, index, playable.length, go]);
-  const prev = useCallback(() => { if (extra) setExtra(null); else if (index > 0) go(index - 1); }, [extra, index, go]);
+  // Performing a single song, Prev/Next step through the Songs list as last filtered there
+  const libNeighbours = useMemo(() => {
+    const order = !setlistId && songId ? songOrder() : null;
+    return order && songId ? neighbours(order, songId) : { prev: null, next: null, index: -1 };
+  }, [setlistId, songId]);
+  // Ignore a second song change straight after the first (double tap, pedal bounce)
+  const lastChange = useRef(0);
+  const settled = () => {
+    const now = Date.now();
+    if (now - lastChange.current < SONG_CHANGE_COOLDOWN_MS) return false;
+    lastChange.current = now;
+    return true;
+  };
+  const next = useCallback(() => {
+    if (extra) { setExtra(null); return; }
+    if (!setlistId) {
+      if (libNeighbours.next && settled()) navigate(`/perform/song/${libNeighbours.next}`, { replace: true });
+      return;
+    }
+    if (index < playable.length - 1 && settled()) go(index + 1);
+  }, [extra, setlistId, libNeighbours.next, navigate, index, playable.length, go]); // eslint-disable-line react-hooks/exhaustive-deps
+  const prev = useCallback(() => {
+    if (extra) { setExtra(null); return; }
+    if (!setlistId) {
+      if (libNeighbours.prev && settled()) navigate(`/perform/song/${libNeighbours.prev}`, { replace: true });
+      return;
+    }
+    if (index > 0 && settled()) go(index - 1);
+  }, [extra, setlistId, libNeighbours.prev, navigate, index, go]); // eslint-disable-line react-hooks/exhaustive-deps
+  const canPrev = !!extra || (setlistId ? index > 0 : !!libNeighbours.prev);
+  const canNext = !!extra || (setlistId ? index < playable.length - 1 : !!libNeighbours.next);
   // Swipe left/right: through the set, or through the Songs list when performing a single song
-  const swipe = useSwipe((dir) => {
-    if (setlistId) return dir === "left" ? next() : prev();
-    const order = songOrder();
-    if (!order || !songId) return;
-    const n = neighbours(order, songId);
-    const target = dir === "left" ? n.next : n.prev;
-    if (target) navigate(`/perform/song/${target}`, { replace: true });
-  });
+  const swipe = useSwipe((dir) => (dir === "left" ? next() : prev()));
+
+  // ------------------------------------------------------------ stay in the show
+  // The browser's Back (including an iPad edge swipe) must not drop you out of a song.
+  // A duplicate history entry absorbs Back; the capture listener runs before the router's own.
+  const [notice, setNotice] = useState<string | null>(null);
+  const leaving = useRef(false);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 2500);
+    return () => clearTimeout(t);
+  }, [notice]);
+  // Where the show is right now (route path inside the hash), refreshed after every render
+  const here = useRef("");
+  useEffect(() => { here.current = window.location.hash.slice(1); });
+  const navRef = useRef(navigate);
+  navRef.current = navigate;
+  useEffect(() => {
+    window.history.pushState(window.history.state, "", window.location.href);
+    const onPop = (e: PopStateEvent) => {
+      if (leaving.current || !here.current) return;
+      e.stopImmediatePropagation();
+      // Put the guard entry back and keep (or restore) the song that was on screen
+      navRef.current(here.current);
+      setNotice("Back is turned off during a show — use Exit to leave");
+    };
+    window.addEventListener("popstate", onPop, { capture: true });
+    return () => window.removeEventListener("popstate", onPop, { capture: true });
+  }, []);
+  // Exit needs a second tap within a few seconds, so a stray touch can't end the show
+  const [exitArmed, setExitArmed] = useState(false);
+  useEffect(() => {
+    if (!exitArmed) return;
+    const t = setTimeout(() => setExitArmed(false), 3000);
+    return () => clearTimeout(t);
+  }, [exitArmed]);
 
   // ------------------------------------------------------------ live broadcast
   const liveEnabled = !!userEmail && !!profile?.live_token;
@@ -270,7 +330,11 @@ export function Perform() {
   if (setlistId && (setlists === undefined || items === undefined || songs === undefined)) return null;
   if (songId && singleSong === undefined) return null;
 
-  const exit = () => navigate(setlistId ? `/sets/${setlistId}` : songId ? `/song/${songId}` : "/");
+  const exit = () => {
+    if (!exitArmed) { setExitArmed(true); return; }
+    leaving.current = true;
+    navigate(setlistId ? `/sets/${setlistId}` : songId ? `/song/${songId}` : "/", { replace: true });
+  };
   const popups = settings.requestPopups ? toasts : [];
   const currentSlide = lyricSlides(sectionsRef.current.sections).find((s) => s.pos === slidePos);
 
@@ -279,16 +343,18 @@ export function Perform() {
     <div className={`perform ${live ? "live" : ""}`}>
       {live && (
         <div className="live-pill no-print">
+          <button className="btn small ghost live-nav" onClick={prev} disabled={!canPrev} aria-label="Previous song">‹</button>
           {setlistId && !extra && <span className="small dim">{index + 1}/{playable.length}</span>}
           {setlistId && <span className={`small clock-text ${clockTone}`}>{timeOfDay}{clock ? ` ${clock.slack >= 0 ? "+" : "−"}${formatClock(clock.slack)}` : ""}</span>}
           <button className="btn small icon ghost" onClick={() => updateSettings({ fontScale: Math.max(0.6, Math.round((settings.fontScale - 0.1) * 100) / 100) })} aria-label="Smaller text">A−</button>
           <button className="btn small icon ghost" onClick={() => updateSettings({ fontScale: Math.min(2.6, Math.round((settings.fontScale + 0.1) * 100) / 100) })} aria-label="Larger text">A+</button>
           <button className="btn small ghost" onClick={() => setLiveMode(false)}>Exit live</button>
+          <button className="btn small ghost live-nav" onClick={next} disabled={!canNext} aria-label="Next song">›</button>
         </div>
       )}
       {!live && <div className="perform-top">
-        <button className="btn back-btn" onClick={exit} aria-label="Leave perform mode"><IconClose size={18} /> <span className="truncate">{setlist?.name ? "Exit" : "Exit"}</span></button>
-        {setlistId && <button className={`btn icon ${sideOpen ? "on" : ""}`} onClick={() => setSideOpen(!sideOpen)} aria-label="Show set"><IconList /></button>}
+        <button className={`btn back-btn ${exitArmed ? "danger" : ""}`} onClick={exit} aria-label={exitArmed ? "Tap again to leave perform mode" : "Leave perform mode"}><IconClose size={18} /> <span className="truncate">{exitArmed ? "Tap again" : "Exit"}</span></button>
+        {setlistId && <button className={`btn icon ${sideOpen ? "on" : ""}`} onClick={() => setSideOpen(!sideOpen)} aria-label="Show set" aria-expanded={sideOpen}><IconList /></button>}
         <div className="grow" style={{ minWidth: 0 }}>
           <div className="title truncate">
             {setlistId && !extra && <span className="dim">{index + 1}/{playable.length} · </span>}
@@ -319,13 +385,13 @@ export function Perform() {
             {timeOfDay}{clock ? ` · ${clock.slack >= 0 ? `+${formatClock(clock.slack)}` : `−${formatClock(clock.slack)} over`}` : ""}
           </button>
         )}
-        <button className="btn small" onClick={() => setDrawer(drawer === "requests" ? null : "requests")} style={{ position: "relative" }}>
+        <button className="btn small" onClick={() => setDrawer(drawer === "requests" ? null : "requests")} style={{ position: "relative" }} aria-label={`Requests${queue.length ? ` (${queue.length} waiting)` : ""}`}>
           <IconInbox size={18} /> {queue.length || ""}
           {newCount > 0 && <span className="badge" style={{ position: "absolute", top: -6, right: -6 }}>{newCount}</span>}
         </button>
         <button className="btn small" onClick={() => setLiveMode(true)} title="Live mode: hide the menus so the chart fills the screen">Live</button>
-        <button className="btn nav-btn" onClick={prev} disabled={!extra && index === 0}>‹ Prev</button>
-        <button className="btn nav-btn primary" onClick={next} disabled={!extra && index >= playable.length - 1}>Next ›</button>
+        <button className="btn nav-btn" onClick={prev} disabled={!canPrev} aria-label="Previous song">‹ Prev</button>
+        <button className="btn nav-btn primary" onClick={next} disabled={!canNext} aria-label="Next song">Next ›</button>
       </div>}
 
       <div className="perform-body" {...swipe}>
@@ -338,7 +404,7 @@ export function Perform() {
               n++;
               const pIdx = playable.findIndex((p) => p.id === it.id);
               return (
-                <button key={it.id} className={pIdx === index && !extra ? "current" : ""} onClick={() => go(pIdx)}>
+                <button key={it.id} className={pIdx === index && !extra ? "current" : ""} onClick={() => { go(pIdx); if (window.innerWidth <= 1000) setSideOpen(false); }}>
                   <span className="dim small" style={{ width: 20, textAlign: "right" }}>{n}</span>
                   <span className="grow">
                     <span style={{ display: "block", fontWeight: 600 }}>{s.title}</span>
@@ -387,6 +453,7 @@ export function Perform() {
         </div>
       </div>
 
+      {notice && <div className="perform-notice" role="status">{notice}</div>}
       {popups.length > 0 && !drawer && (
         <div className="toast-stack">
           {popups.map((t) => (

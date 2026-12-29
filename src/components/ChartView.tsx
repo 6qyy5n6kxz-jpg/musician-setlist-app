@@ -71,6 +71,12 @@ function toPieces(segments: Segment[]): Piece[] {
   return pieces;
 }
 
+/** True when a chord is likely wider than the syllable under it (chords are bold, plus a little padding). */
+function chordOutruns(u: { chord: string | null; text: string }, fmt: (c: string) => string): boolean {
+  if (!u.chord) return false;
+  return fmt(u.chord).length * 1.1 + 0.5 > u.text.length;
+}
+
 function LyricLine({ line, fmt, showChords }: { line: Line & { kind: "lyrics" }; fmt: (c: string) => string; showChords: boolean }) {
   const hasChords = showChords && line.segments.some((s) => s.chord);
   if (!hasChords) {
@@ -95,7 +101,7 @@ function LyricLine({ line, fmt, showChords }: { line: Line & { kind: "lyrics" };
         ) : (
           <span key={i} className="wd">
             {p.units.map((u, j) => (
-              <span key={j} className="u">
+              <span key={j} className={`u${j < p.units.length - 1 && chordOutruns(u, fmt) ? " gap" : ""}`}>
                 <span className="ch">{u.chord ? fmt(u.chord) : " "}</span>
                 <span className="ly">{u.text || " "}</span>
               </span>
