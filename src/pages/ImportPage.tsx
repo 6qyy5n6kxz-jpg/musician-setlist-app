@@ -331,7 +331,7 @@ export function ImportPage() {
           </p>
           <label className="btn">
             Choose files…
-            <input type="file" multiple hidden accept=".cho,.chopro,.chordpro,.pro,.crd,.onsong,.txt,.pdf,.csv,.json,.zip,.backup,text/plain,application/pdf,application/zip"
+            <input type="file" multiple hidden
               onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }} />
           </label>
           {backup && (

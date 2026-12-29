@@ -23,11 +23,15 @@ export function chartEntriesFromZip(buffer: ArrayBuffer): ZipEntry[] {
 export async function expandZips(files: File[]): Promise<File[]> {
   const out: File[] = [];
   for (const f of files) {
-    if (!/\.zip$/i.test(f.name)) {
+    // Spot zips by their contents too: OnSong exports can arrive with odd names or no ".zip"
+    const buf = await f.arrayBuffer();
+    const b = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+    const isZip = /\.zip$/i.test(f.name) || (b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04);
+    if (!isZip) {
       out.push(f);
       continue;
     }
-    for (const e of chartEntriesFromZip(await f.arrayBuffer())) {
+    for (const e of chartEntriesFromZip(buf)) {
       const copy = new Uint8Array(e.data); // own the bytes (fflate may share the buffer)
       out.push(new File([copy], e.name, { type: /\.pdf$/i.test(e.name) ? "application/pdf" : "text/plain" }));
     }
