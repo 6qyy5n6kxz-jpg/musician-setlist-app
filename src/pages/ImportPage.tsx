@@ -4,7 +4,7 @@ import { ChartView } from "../components/ChartView";
 import { IconBack } from "../components/Icons";
 import { useSyncStatus } from "../lib/sync";
 import { addSongFile, blankSong, db, live, saveRow, type Setlist, type SetlistItem, type Song } from "../lib/db";
-import { importChart, parseDuration, splitSongs, tidyTitle } from "../lib/music/convert";
+import { importChart, isChordDiagramLine, isChordLine, parseDuration, splitSongs, tidyTitle } from "../lib/music/convert";
 import { expandZips } from "../lib/zipImport";
 import { guessKey } from "../lib/music/chords";
 import { allChords, parseChordPro } from "../lib/music/chordpro";
@@ -129,9 +129,12 @@ export function ImportPage() {
   const addText = async (text: string, source: string) => {
     const s = songFromText(text, "");
     if (s.title === "Untitled") {
-      const first = text.trim().split("\n")[0].trim();
-      if (first.length < 80) s.title = first;
+      const first = text.trim().split("\n").map((l) => l.trim())
+        .find((l) => l && !isChordDiagramLine(l) && !l.startsWith("{") && !l.startsWith("[")) ?? "";
+      if (first && first.length < 80 && !/[[\]{}]/.test(first) && !isChordLine(first)) s.title = first;
     }
+    // The Ultimate Guitar app's shared file has no title: leave it blank so the box below asks for one
+    if (s.title === "Untitled") s.title = "";
     const marked = await markDuplicates([{ key: s.id, song: s, source, include: true }]);
     setCandidates((prev) => [...prev, ...marked]);
     setDone(null);
@@ -280,7 +283,7 @@ export function ImportPage() {
           <div className="row" style={{ marginBottom: 10 }}>
             <h2 className="grow" style={{ fontSize: "1.1rem" }}>Ready to import ({candidates.filter((c) => c.include).length} of {candidates.length})</h2>
             <button className="btn" onClick={() => setCandidates([])}>Clear</button>
-            <button className="btn primary" onClick={runImport} disabled={busy || !candidates.some((c) => c.include)}>Import</button>
+            <button className="btn primary" onClick={runImport} disabled={busy || !candidates.some((c) => c.include) || candidates.some((c) => c.include && !c.song.title.trim())}>Import</button>
           </div>
           <ul className="list">
             {candidates.map((c) => (
@@ -288,8 +291,10 @@ export function ImportPage() {
                 <input type="checkbox" style={{ width: 22, height: 22 }} checked={c.include}
                   onChange={(e) => setCandidates((all) => all.map((x) => (x.key === c.key ? { ...x, include: e.target.checked } : x)))} />
                 <div className="grow">
-                  <input className="input" style={{ minHeight: 34, marginBottom: 4 }} value={c.song.title}
+                  <input className="input" style={{ minHeight: 34, marginBottom: 4 }} value={c.song.title} placeholder="Song title"
                     onChange={(e) => setCandidates((all) => all.map((x) => (x.key === c.key ? { ...x, song: { ...x.song, title: e.target.value } } : x)))} />
+                  <input className="input" style={{ minHeight: 30, marginBottom: 4 }} value={c.song.artist} placeholder="Artist"
+                    onChange={(e) => setCandidates((all) => all.map((x) => (x.key === c.key ? { ...x, song: { ...x.song, artist: e.target.value } } : x)))} />
                   <div className="small dim">
                     {c.song.artist || "Unknown artist"}{c.song.song_key ? ` · ${c.song.song_key}` : ""} · {c.source}
                     {c.file ? " · PDF attached" : c.song.content ? ` · ${c.song.content.split("\n").length} lines` : " · no chart"}

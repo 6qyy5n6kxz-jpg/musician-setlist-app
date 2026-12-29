@@ -117,6 +117,11 @@ export function normalizeChordToken(token: string, allowLowercase: boolean): str
 }
 
 /** A line made only of chords (and bar lines / repeat marks). Brackets around chords are allowed. */
+/** A chord-shape line such as "G     3-5-5-4-3-3" or "Am  x02210". */
+export function isChordDiagramLine(line: string): boolean {
+  return /^\s*[A-G][#b]?[^\s]{0,8}\s+(?:(?:[x\d]{1,2}[-\s]){5}[x\d]{1,2}|[x\d]{6})\s*$/i.test(line);
+}
+
 export function isChordLine(line: string): boolean {
   const tokens = line.trim().split(/\s+/).filter(Boolean);
   if (!tokens.length) return false;
@@ -222,7 +227,8 @@ export function importChart(input: string, filename = ""): ImportedChart {
     })
     .join("\n");
 
-  let lines = text.split("\n").map((l) => l.replace(/\s+$/, ""));
+  // Chord diagrams the Ultimate Guitar app puts above the chart ("G     3-5-5-4-3-3", "Am x02210")
+  let lines = text.split("\n").map((l) => l.replace(/\s+$/, "")).filter((l) => !isChordDiagramLine(l));
 
   // 2) OnSong-style header: "Title", "Artist", then "Key: G" style lines, before the first section
   const isOnSong = /\.onsong$/i.test(filename) || lines.slice(0, 8).some((l) => /^\s*(key|tempo|capo|time|ccli|flow)\s*:/i.test(l));
