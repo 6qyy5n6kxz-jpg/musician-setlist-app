@@ -263,6 +263,30 @@ export async function deleteSong(id: string) {
   }
 }
 
+/**
+ * Start fresh: delete every song (and its attachments) and every non-signature set,
+ * and empty the signature shows so they stay as named shells. Gig history is kept.
+ * Soft deletes, so they sync like any other edit and can be undone from a backup.
+ */
+export async function startFresh(): Promise<{ songs: number; setlists: number; items: number }> {
+  const t = nowIso();
+  const gone = { deleted_at: t, updated_at: t, dirty: 1 as const };
+  const counts = { songs: 0, setlists: 0, items: 0 };
+  await db.transaction("rw", [db.songs, db.song_files, db.blobs, db.setlists, db.setlist_items], async () => {
+    for (const s of live(await db.songs.toArray())) { await db.songs.put({ ...s, ...gone }); counts.songs++; }
+    for (const f of live(await db.song_files.toArray())) {
+      await db.song_files.put({ ...f, ...gone });
+      await db.blobs.update(f.id, { dirty: 0 });
+    }
+    const sets = live(await db.setlists.toArray());
+    const keep = new Set(sets.filter((s) => s.signature).map((s) => s.id));
+    for (const s of sets) if (!keep.has(s.id)) { await db.setlists.put({ ...s, ...gone }); counts.setlists++; }
+    for (const it of live(await db.setlist_items.toArray())) { await db.setlist_items.put({ ...it, ...gone }); counts.items++; }
+  });
+  notify();
+  return counts;
+}
+
 export async function saveProfile(patch: Partial<Profile>) {
   const p = await db.profile.toCollection().first();
   if (!p) return;

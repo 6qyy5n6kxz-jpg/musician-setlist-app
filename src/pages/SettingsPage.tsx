@@ -6,7 +6,7 @@ import { MidiOutPanel } from "../components/MidiOutPanel";
 import { QrCode } from "../components/QrCode";
 import { SyncBadge } from "../components/SyncBadge";
 import { RangeTest, Tuner } from "../components/VoiceTools";
-import { db, live } from "../lib/db";
+import { db, live, startFresh } from "../lib/db";
 import { useProfile } from "../lib/hooks";
 import { appUrl } from "../lib/links";
 import { DEFAULT_SETTINGS, PEDAL_ACTION_LABELS, updateSettings, useSettings, type PedalAction, type Theme } from "../lib/settings";
@@ -388,11 +388,31 @@ function Backup() {
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" }));
     a.download = `setlist-stage-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
-    URL.revokeObjectURL(a.href);
+    // iPad Safari needs the link alive for a moment after the click
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  };
+  const [freshMsg, setFreshMsg] = useState<string | null>(null);
+  const counts = useLiveQuery(async () => ({
+    songs: live(await db.songs.toArray()).length,
+    signature: live(await db.setlists.toArray()).filter((s) => s.signature).length,
+  }), []);
+  const startOver = async () => {
+    if (!confirm("Start fresh? First a backup file downloads. Then every song and every set except your signature shows is deleted. Signature shows stay, emptied. Gig history stays.")) return;
+    await exportJson();
+    const typed = prompt("Once the backup has saved (check Downloads/Files), type DELETE to clear the library.");
+    if (typed?.trim().toUpperCase() !== "DELETE") return setFreshMsg("Cancelled. Nothing was deleted.");
+    const n = await startFresh();
+    setFreshMsg(`Done: removed ${n.songs} songs and ${n.setlists} sets. Signature shows kept and emptied.`);
   };
   return (
     <Section title="Backup" hint="Songs and setlists as one file (attachments stay in the cloud). Restore it from Import.">
       <div><button className="btn" onClick={exportJson}>Download backup</button></div>
+      <div style={{ marginTop: 12 }}>
+        <button className="btn danger" onClick={startOver} disabled={!counts?.songs}>
+          Start fresh{counts ? ` (${counts.songs} songs; keeps ${counts.signature} signature shows)` : ""}
+        </button>
+        {freshMsg && <p className="hint">{freshMsg}</p>}
+      </div>
     </Section>
   );
 }
